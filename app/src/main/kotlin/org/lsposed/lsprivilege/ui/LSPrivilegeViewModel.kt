@@ -28,6 +28,7 @@ import org.lsposed.lsprivilege.domain.usecase.SelectCpuPairUseCase
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -901,6 +902,22 @@ class LSPrivilegeViewModel(
 
     fun onRun() = runExploit()
 
+    /** Debug/test entry: wait for the kernel snapshot to load, then run. */
+    fun onAutoRun() {
+        viewModelScope.launch {
+            var waited = 0
+            while (kernelSnapshot == null && waited < 120000) {
+                delay(250)
+                waited += 250
+                if (waited % 10000 == 0) {
+                    android.util.Log.i("LSPrivilegeApp", "onAutoRun: waiting snapshot ${waited}ms")
+                }
+            }
+            android.util.Log.i("LSPrivilegeApp", "onAutoRun: snapshotLoaded=${kernelSnapshot != null}")
+            onRun()
+        }
+    }
+
     /** Explains why the run button is greyed out. */
     fun onProfileInvalid() {
         val state = state.value
@@ -1550,6 +1567,7 @@ class LSPrivilegeViewModel(
     }
 
     private fun appendLog(line: String) {
+        android.util.Log.i("LSPrivilegeApp", line)
         /* The final result lines are Kotlin-side; tag them so they read as <k>. */
         val tagged = if (line.startsWith("result:")) "<k> $line" else line
         val entry = formatLog(tagged)

@@ -27,6 +27,8 @@ USERSPACE_DIR = ROOT / "userspace"
 EXTRACT_DIR = ROOT / "tools" / "extract_rs"
 BUILD_DIR = ROOT / "build"
 JNILIBS_ARM64 = BUILD_DIR / "jniLibs" / "arm64-v8a"
+JNILIBS_ARMV7 = BUILD_DIR / "jniLibs" / "armeabi-v7a"
+OW19W2_DIR = ROOT / "tools" / "ow19w2"
 PAYLOAD_SOURCE_DIR = USERSPACE_DIR / "core" / "session" / "backend" / "cve_2026_145930" / "payloads"
 PAYLOAD_BUILD_DIR = BUILD_DIR / "dirtywrap" / "payloads"
 PAYLOAD_OUTPUT_NAME = "crash_dump_helper"
@@ -820,10 +822,31 @@ def cmd_extract(args: argparse.Namespace) -> None:
         shutil.copy2(built, JNILIBS_ARM64 / "libextract.so")
 
 
+def cmd_ow19w2_poc() -> None:
+    """Build the local OW19W2 POC (armv7l, Android 8.1) as liblsprivilege.so.
+
+    The stock userspace C++ core and Rust extractor are arm64/API 35 only and
+    are not built in this fork: only the OW19W2 POC is compiled.
+    """
+    props = read_local_properties()
+    ndk, _ = resolve_ndk(props, required=True)
+    assert ndk is not None
+    clang = ndk_tool(ndk, "armv7a-linux-androideabi21-clang", cmd_on_windows=True)
+    obj_dir = BUILD_DIR / "ow19w2"
+    obj_dir.mkdir(parents=True, exist_ok=True)
+    JNILIBS_ARMV7.mkdir(parents=True, exist_ok=True)
+    gl32_o = obj_dir / "gl32.o"
+    wrap_o = obj_dir / "ow19w2_poc.o"
+    out = JNILIBS_ARMV7 / "liblsprivilege.so"
+    run([str(clang), "-O2", "-Dmain=gl32_main", "-c", str(ROOT / "tools" / "gl32.c"), "-o", str(gl32_o)], cwd=ROOT)
+    run([str(clang), "-O2", "-c", str(OW19W2_DIR / "ow19w2_poc.c"), "-o", str(wrap_o)], cwd=ROOT)
+    run([str(clang), "-O2", "-static", str(gl32_o), str(wrap_o), "-o", str(out)], cwd=ROOT)
+    print(f"+ [ow19w2] {out.relative_to(ROOT).as_posix()}", flush=True)
+
+
 def cmd_apk(args: argparse.Namespace) -> None:
     if not args.skip_native:
-        cmd_userspace(argparse.Namespace(api=args.api, no_stage=False))
-        cmd_extract(argparse.Namespace(api=args.api, android=True, features=[], no_stage=False))
+        cmd_ow19w2_poc()
 
     task = "assembleRelease" if args.release else "assembleDebug"
     gradle_args = list(args.gradle_arg or [])

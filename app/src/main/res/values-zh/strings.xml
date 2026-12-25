@@ -270,9 +270,4 @@
     <string name="kernel_generic_available_summary">未收录精确配置，将自动尝试 %1$d 个通用方案。</string>
     <string name="strategy_label">利用方案</string>
     <string name="strategy_auto">自动（%1$d 个可用）</string>
-    <string name="status_idle">待命</string>
-    <string name="status_running">运行中</string>
-    <string name="status_success">成功</string>
-    <string name="status_failed">失败</string>
-    <string name="support_label">支持</string>
 </resources>

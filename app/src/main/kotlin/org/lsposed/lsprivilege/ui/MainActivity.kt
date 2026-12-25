@@ -4,8 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
+import android.view.View
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Toast
@@ -72,6 +74,9 @@ class MainActivity : ComponentActivity() {
             LSPrivilegeRoute(viewModel, ::handleEffect)
         }
         setupSystemBars()
+        if (intent?.getBooleanExtra("ow19w2_autorun", false) == true) {
+            viewModel.onAutoRun()
+        }
     }
 
     override fun onResume() {
@@ -134,6 +139,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setupSystemBars() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            @Suppress("DEPRECATION")
+            var flags = 0
+            if (resources.getBoolean(R.bool.window_light_status_bar)) {
+                flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            }
+            if (resources.getBoolean(R.bool.window_light_navigation_bar)) {
+                flags = flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            }
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = flags
+            return
+        }
         val controller = window.decorView.windowInsetsController ?: return
         val lightStatus = if (resources.getBoolean(R.bool.window_light_status_bar)) {
             WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS

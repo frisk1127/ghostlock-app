@@ -65,12 +65,12 @@ android {
     }
     defaultConfig {
         applicationId = "org.lsposed.lsprivilege"
-        minSdk = 31
+        minSdk = 27
         targetSdk = 37
         versionCode = gitVersionCode
         versionName = appVersionName
         ndk {
-            abiFilters += "arm64-v8a"
+            abiFilters += "armeabi-v7a"
         }
     }
     androidResources {

@@ -3,6 +3,7 @@ package org.lsposed.lsprivilege.data
 import android.content.ContentValues
 import android.content.Context
 import android.media.MediaScannerConnection
+import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import java.io.BufferedWriter
@@ -94,6 +95,7 @@ internal class DebugAttackLog private constructor(
         private val sequence = AtomicLong()
 
         fun open(context: Context, entry: String, folder: String): DebugAttackLog? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
             val suffix = sequence.getAndIncrement()
             val folderPath = "$folder/$stamp"

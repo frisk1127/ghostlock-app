@@ -450,7 +450,7 @@ static void do_magisk_stage(const char *src)
         "export PATH=/system/bin:/system/xbin:/sbin; "
         "./busybox nsenter -t 1 -m -- /system/bin/sh /data/local/tmp/magisk-adb/magisk-adb.sh up "
         "> /data/local/tmp/magisk-up.log 2>&1; "
-        "U1=$(grep '^com.ghostlock.app ' /data/system/packages.list | cut -d' ' -f2); "
+        "U1=$(grep '^org.lsposed.lsprivilege ' /data/system/packages.list | cut -d' ' -f2); "
         "U2=$(grep '^com.topjohnwu.magisk ' /data/system/packages.list | cut -d' ' -f2); "
         "/data/local/tmp/magisk-adb/magisk-adb.sh grant ${U1:-10113} ${U2:-10114} "
         ">> /data/local/tmp/magisk-up.log 2>&1; "
@@ -921,7 +921,16 @@ static void root_try(void) {
 /* ------------------------------------------------------------------ */
 int main(int argc, char **argv) {
     setbuf(stdout, NULL);
-    g_log_open("/data/data/com.termux/files/home/gl32.log");
+    {
+        const char *ow_home = getenv("LSPRIVILEGE_HOME");
+        if (ow_home && *ow_home) {
+            char ow_logp[512];
+            snprintf(ow_logp, sizeof(ow_logp), "%s/gl32.log", ow_home);
+            g_log_open(ow_logp);
+        } else {
+            g_log_open("/data/data/com.termux/files/home/gl32.log");
+        }
+    }
     struct rlimit rl = { 4096, 4096 };
     setrlimit(RLIMIT_NOFILE, &rl);
     int rootmode = (argc > 1 && strcmp(argv[1], "root") == 0);
