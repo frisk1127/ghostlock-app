@@ -9,3 +9,4 @@ build/
 .DS_Store
 __pycache__
 /devices
+gradle_build.log

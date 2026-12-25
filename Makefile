@@ -18,7 +18,8 @@ SRCS := \
   src/core/slide.c \
   src/core/fops.c \
   src/core/pipe.c \
-  src/core/root.c
+  src/core/root.c \
+  src/core/binder_uaf.c
 
 # Device offsets are selected at runtime from uname -r.
 TARGET_CONFIG ?= target.h
@@ -35,6 +36,7 @@ ghostlock: $(SRCS)
 	@echo "Using NDK compiler: $(NDK_CC)"
 	@echo "Target config: $(TARGET_CONFIG)"
 	$(NDK_CC) $(CFLAGS) $(LDFLAGS) $^ -o ghostlock
+	cp ghostlock app/src/main/jniLibs/armeabi-v7a/libghostlock.so
 
 product: ghostlock
 	@echo "=== ghostlock binary ready: ./ghostlock ==="

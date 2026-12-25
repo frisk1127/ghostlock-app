@@ -33,10 +33,16 @@ static inline size_t rdtsc_begin(void)
     unsigned long aval = ((low_a) | (high_a) << 32);
     asm volatile("lfence");
     return aval;
-#elif defined(__ARM)
+#elif defined(__aarch64__)
     unsigned long long vct;
     asm volatile("isb" ::: "memory");
     asm volatile("mrs %0, cntvct_el0" : "=r"(vct));
+    asm volatile("isb" ::: "memory");
+    return (size_t)vct;
+#elif defined(__arm__)
+    unsigned long long vct;
+    asm volatile("isb" ::: "memory");
+    asm volatile("mrrc p15, 1, %Q0, %R0, c14" : "=r"(vct));
     asm volatile("isb" ::: "memory");
     return (size_t)vct;
 #else
@@ -60,10 +66,16 @@ static inline size_t rdtsc_end(void)
     unsigned long aval = ((low_a) | (high_a) << 32);
     asm volatile("mfence");
     return aval;
-#elif defined(__ARM)
+#elif defined(__aarch64__)
     unsigned long long vct;
     asm volatile("isb" ::: "memory");
     asm volatile("mrs %0, cntvct_el0" : "=r"(vct));
+    asm volatile("isb" ::: "memory");
+    return (size_t)vct;
+#elif defined(__arm__)
+    unsigned long long vct;
+    asm volatile("isb" ::: "memory");
+    asm volatile("mrrc p15, 1, %Q0, %R0, c14" : "=r"(vct));
     asm volatile("isb" ::: "memory");
     return (size_t)vct;
 #else

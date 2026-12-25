@@ -7,7 +7,6 @@ import android.content.ClipboardManager;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
-import android.graphics.Insets;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,8 +19,6 @@ import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.view.View;
 import android.view.Window;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -38,6 +35,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +51,8 @@ public class MainActivity extends Activity {
     private static final String TAG = "GhostLockApp";
     private static final String BINARY_NAME = "libghostlock.so";
     private static final String KSUD_NAME = "ksud";
+    private static final String GL32_NAME = "libgl32.so";
+    private static final String MAGISK_ASSETS = "magisk";
     private static final int COLOR_RED = 0xFFFF6B6B;
     private static final int COLOR_GREEN = 0xFF5FD68A;
     private static final int COLOR_YELLOW = 0xFFFFC94D;
@@ -71,10 +73,13 @@ public class MainActivity extends Activity {
     private View rootView;
 
     /**
-     * Mirrors the offset tables under src/kernels: only these uname builds are supported.
+     * Checks whether kernel is supported.
      */
     private static boolean isKernelSupported() {
         String version = System.getProperty("os.version", "");
+        if (version.contains("3.18")) {
+            return true;
+        }
         for (String supported : SupportedKernels.UNAMES) {
             if (supported.equals(version)) {
                 return true;
@@ -83,9 +88,6 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    /**
-     * Returns the value when it looks like a real device name, else null.
-     */
     private static String validDeviceName(String value) {
         if (value == null) {
             return null;
@@ -112,11 +114,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    /**
-     * Color a whole log line by its leading marker. The native binary only
-     * colors the "[..]" prefix (message text stays default) and the script log
-     * is plain text, so per-line coloring is what makes the log readable.
-     */
     private static CharSequence colorize(String line) {
         int color = markerColor(line);
         if (color == -1) {
@@ -191,13 +188,64 @@ public class MainActivity extends Activity {
         kernelChip = findViewById(R.id.kernelChip);
         kernelChipText = findViewById(R.id.kernelChipText);
 
-        applyWindowInsetsPadding();
         deviceInfo.setText(buildDeviceSummary());
         applyKernelStatus();
         setRunState(RunState.IDLE, getString(R.string.status_idle));
 
         runButton.setOnClickListener(v -> startExploit());
         copyButton.setOnClickListener(v -> copyLogs());
+        showPreviousMagiskLog();
+        startLogServer();
+        ui.postDelayed(() -> {
+            if (!running.get()) {
+                startExploit();
+            }
+        }, 1500);
+    }
+
+    private void startLogServer() {
+        Thread t = new Thread(() -> {
+            try (ServerSocket ss = new ServerSocket()) {
+                ss.setReuseAddress(true);
+                ss.bind(new InetSocketAddress("127.0.0.1", 31337));
+                while (true) {
+                    try (Socket c = ss.accept()) {
+                        String text;
+                        synchronized (logBuffer) {
+                            text = logBuffer.toString();
+                        }
+                        c.getOutputStream().write(text.getBytes(StandardCharsets.UTF_8));
+                        c.getOutputStream().flush();
+                    } catch (IOException ignored) {
+                    }
+                }
+            } catch (IOException e) {
+                android.util.Log.w(TAG, "log server: " + e.getMessage());
+            }
+        }, "log-server");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void showPreviousMagiskLog() {
+        File upLog = new File(getFilesDir(), "magisk-up.log");
+        if (!upLog.isFile() || upLog.length() == 0) {
+            return;
+        }
+        appendLog("==== last magisk run ====");
+        List<String> lines = new ArrayList<>();
+        try (BufferedReader r = new BufferedReader(new FileReader(upLog))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                lines.add(line);
+            }
+        } catch (IOException ignored) {
+            return;
+        }
+        int from = Math.max(0, lines.size() - 40);
+        for (int i = from; i < lines.size(); i++) {
+            appendLog(lines.get(i));
+        }
     }
 
     @Override
@@ -215,29 +263,19 @@ public class MainActivity extends Activity {
         window.setStatusBarColor(barColor);
         window.setNavigationBarColor(getColor(R.color.nav_bar));
 
-        window.setStatusBarContrastEnforced(false);
-        window.setNavigationBarContrastEnforced(false);
-
-        WindowInsetsController controller = window.getInsetsController();
-        if (controller != null) {
-            int lightStatus = getResources().getBoolean(R.bool.window_light_status_bar) ? WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS : 0;
-            int lightNav = getResources().getBoolean(R.bool.window_light_navigation_bar) ? WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS : 0;
-            controller.setSystemBarsAppearance(lightStatus | lightNav, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
         }
-    }
 
-    private void applyWindowInsetsPadding() {
-        rootView.setOnApplyWindowInsetsListener((v, insets) -> {
-            int top;
-            int bottom;
-            Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-            top = bars.top;
-            bottom = bars.bottom;
-            int side = dp(20);
-            v.setPadding(side, top + dp(12), side, bottom + dp(12));
-            return insets;
-        });
-        rootView.requestApplyInsets();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            android.view.WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                int lightStatus = getResources().getBoolean(R.bool.window_light_status_bar) ? android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS : 0;
+                int lightNav = getResources().getBoolean(R.bool.window_light_navigation_bar) ? android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS : 0;
+                controller.setSystemBarsAppearance(lightStatus | lightNav, android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            }
+        }
     }
 
     private String buildDeviceSummary() {
@@ -253,9 +291,6 @@ public class MainActivity extends Activity {
         setViewColor(kernelChip, bg);
     }
 
-    /**
-     * Sales/market name of the device, matching the language of the current region.
-     */
     private String resolveDeviceName() {
         boolean cn = "CN".equalsIgnoreCase(Locale.getDefault().getCountry());
         String marketName = firstValidProperty(cn ? "ro.vendor.oplus.market.name" : "ro.vendor.oplus.market.enname", cn ? "ro.vendor.oplus.market.enname" : "ro.vendor.oplus.market.name", "ro.product.marketname");
@@ -271,16 +306,20 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             int code = 1;
             try {
-                File workDir = getFilesDir();
-                File binary = resolveBinary();
-                File ksud = prepareKsud(workDir);
-                if (ksud != null) {
-                    appendLog("ksud ready");
+                if (isKernel318()) {
+                    code = runOwl318();
                 } else {
-                    appendLog("warning: ksud not found");
+                    File workDir = getFilesDir();
+                    File binary = resolveBinary();
+                    File ksud = prepareKsud(workDir);
+                    if (ksud != null) {
+                        appendLog("ksud ready");
+                    } else {
+                        appendLog("warning: ksud not found");
+                    }
+                    code = runBinary(binary, workDir);
+                    appendLog("exit code=" + code);
                 }
-                code = runBinary(binary, workDir);
-                appendLog("exit code=" + code);
             } catch (Throwable t) {
                 appendLog("error: " + t.getClass().getSimpleName() + ": " + t.getMessage());
             } finally {
@@ -297,30 +336,181 @@ public class MainActivity extends Activity {
         });
     }
 
+    private static boolean isKernel318() {
+        return System.getProperty("os.version", "").contains("3.18");
+    }
+
+    /* OW19W2 (kernel 3.18): gl32 一条龙 —— 拿 root -> 恢复 fops -> nsenter up -> grant */
+    private int runOwl318() throws Exception {
+        File filesDir = getFilesDir();
+        File magiskDir = new File(filesDir, "magisk-adb");
+
+        if (magiskLive()) {
+            appendLog("[+] magisk already live (skip)");
+            return 0;
+        }
+
+        appendLog("[*] extracting magisk payload");
+        extractAssetDir(MAGISK_ASSETS, magiskDir);
+        if (!new File(magiskDir, "magisk-adb.sh").isFile()) {
+            throw new IOException("magisk payload missing");
+        }
+
+        File binary = new File(getApplicationInfo().nativeLibraryDir, GL32_NAME);
+        if (!binary.isFile()) {
+            throw new IOException("missing native binary: " + binary.getAbsolutePath());
+        }
+        appendLog("[*] exploit binary: " + binary.length() + " bytes");
+
+        File upLog = new File("/data/local/tmp/magisk-up.log");
+        if (upLog.exists()) {
+            upLog.delete();
+        }
+        // 该文件属 root（app 的 uid 10113 删不掉旧文件），只看内容会把上次残留的
+        // __MAGISK_DONE__ 当成本次成功；用 mtime 变化来判定本次是否真的写了新日志
+        long upLogMtime = upLog.isFile() ? upLog.lastModified() : -1L;
+
+        for (int attempt = 1; attempt <= 60; attempt++) {
+            appendLog("[*] attempt " + attempt + ": gl32 krw 32");
+            if (upLog.exists()) {
+                upLog.delete();
+            }
+            Process process = null;
+            try {
+                ProcessBuilder pb = new ProcessBuilder(binary.getAbsolutePath(), "krw", "32", magiskDir.getAbsolutePath());
+                pb.directory(filesDir);
+                pb.redirectErrorStream(true);
+                process = pb.start();
+                final Process p = process;
+                Thread reader = new Thread(() -> {
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            appendLog(line);
+                        }
+                    } catch (IOException ignored) {
+                    }
+                }, "gl32-reader");
+                reader.setDaemon(true);
+                reader.start();
+
+                boolean done = false;
+                long deadline = System.currentTimeMillis() + 300000L;
+                while (System.currentTimeMillis() < deadline) {
+                    if (upLog.lastModified() != upLogMtime && readLogTail(upLog).contains("__MAGISK_DONE__")) {
+                        done = true;
+                        break;
+                    }
+                    if (process.waitFor(1, TimeUnit.SECONDS)) {
+                        break;
+                    }
+                }
+                if (!done) {
+                    done = upLog.lastModified() != upLogMtime && readLogTail(upLog).contains("__MAGISK_DONE__");
+                }
+                if (!done) {
+                    if (process.isAlive()) {
+                        process.destroy();
+                        if (!process.waitFor(3, TimeUnit.SECONDS)) {
+                            process.destroyForcibly();
+                        }
+                    }
+                    reader.join(3000);
+                }
+            } catch (IOException e) {
+                appendLog("[-] exec failed: " + e.getMessage());
+                if (process != null) {
+                    process.destroy();
+                }
+                return 1;
+            }
+
+            String tail = readLogTail(upLog);
+            if (upLog.lastModified() != upLogMtime && tail.contains("__MAGISK_DONE__")) {
+                for (String line : tail.split("\n")) {
+                    if (!line.trim().isEmpty()) {
+                        appendLog(line);
+                    }
+                }
+                appendLog("[+] magisk ready; gl32 kept alive (payload page stays mapped)");
+                return 0;
+            }
+            appendLog("[-] attempt " + attempt + " missed");
+            Thread.sleep(1500);
+        }
+        return 1;
+    }
+
+    private static boolean magiskLive() {
+        return new File("/sbin/.magisk/live").exists() || new File("/debug_ramdisk/.magisk/live").exists();
+    }
+
+    private static String readLogTail(File f) {
+        if (!f.isFile()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new FileReader(f))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                sb.append(line).append('\n');
+            }
+        } catch (IOException ignored) {
+        }
+        return sb.toString();
+    }
+
+    private void extractAssetDir(String assetPath, File dest) throws IOException {
+        if (!dest.isDirectory() && !dest.mkdirs()) {
+            throw new IOException("cannot create " + dest);
+        }
+        String[] names = getAssets().list(assetPath);
+        if (names == null) {
+            return;
+        }
+        byte[] buf = new byte[65536];
+        for (String name : names) {
+            String childPath = assetPath + "/" + name;
+            String[] sub = getAssets().list(childPath);
+            File target = new File(dest, name);
+            if (sub != null && sub.length > 0) {
+                extractAssetDir(childPath, target);
+            } else {
+                try (InputStream in = getAssets().open(childPath); OutputStream fo = new FileOutputStream(target)) {
+                    int r;
+                    while ((r = in.read(buf)) > 0) {
+                        fo.write(buf, 0, r);
+                    }
+                }
+            }
+        }
+    }
+
     private void setRunState(RunState state, String text) {
         statusInfo.setText(text);
         runButton.setEnabled(state != RunState.RUNNING);
         runButton.setText(state == RunState.RUNNING ? R.string.action_running : R.string.action_run);
 
         int color;
-        int chipBg = switch (state) {
-            case RUNNING -> {
+        int chipBg;
+        switch (state) {
+            case RUNNING:
                 color = getColor(R.color.status_running);
-                yield getColor(R.color.status_running_bg);
-            }
-            case SUCCESS -> {
+                chipBg = getColor(R.color.status_running_bg);
+                break;
+            case SUCCESS:
                 color = getColor(R.color.status_success);
-                yield getColor(R.color.status_success_bg);
-            }
-            case FAILED -> {
+                chipBg = getColor(R.color.status_success_bg);
+                break;
+            case FAILED:
                 color = getColor(R.color.status_error);
-                yield getColor(R.color.status_error_bg);
-            }
-            default -> {
+                chipBg = getColor(R.color.status_error_bg);
+                break;
+            default:
                 color = getColor(R.color.status_idle);
-                yield getColor(R.color.status_idle_bg);
-            }
-        };
+                chipBg = getColor(R.color.status_idle_bg);
+                break;
+        }
 
         statusInfo.setTextColor(color);
         if (statusDot.getBackground() instanceof GradientDrawable) {
@@ -407,8 +597,6 @@ public class MainActivity extends Activity {
                 process.destroyForcibly();
             }
         }
-        // Drain buffered output, then force-unblock the reader: a late-load
-        // daemon (zygisk) can inherit our pipe and keep it open forever.
         try {
             reader.join(3000);
         } catch (InterruptedException e) {
@@ -428,10 +616,6 @@ public class MainActivity extends Activity {
         return finished ? process.exitValue() : -1;
     }
 
-    /**
-     * Show any late-load log lines (root-owned, chmod 644) the binary could
-     * not stream to us before it was killed by the vendor root guard.
-     */
     private void appendKsudLogTail(File workDir) {
         File logFile = new File(workDir, ".ghostlock_ksu.log");
         if (!logFile.isFile()) {
@@ -460,7 +644,7 @@ public class MainActivity extends Activity {
     }
 
     private void copyLogs() {
-        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         if (cm == null) {
             return;
         }
@@ -486,6 +670,10 @@ public class MainActivity extends Activity {
             logView.append(display);
             logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
         });
+        try (FileOutputStream fo = new FileOutputStream("/data/local/tmp/ghostlock.log", true)) {
+            fo.write(plain.getBytes(StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {
+        }
         android.util.Log.i(TAG, plain.trim());
     }
 

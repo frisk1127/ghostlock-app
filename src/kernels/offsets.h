@@ -44,8 +44,17 @@ struct kernel_offsets {
   .task_atomic_flags = 0x5D8, .task_real_cred = 0x818, .task_cred = 0x820,     \
   .task_comm = 0x830, .task_tasks = 0x550, .task_seccomp = 0x8E8
 
+#define STRUCT_OFFSETS_3_18                                                    \
+  .task_prio = 0x30, .task_normal_prio = 0x38, .task_sched_task_group = 0x384, \
+  .task_pi_lock = 0x688, .task_pi_waiters = 0x69c,                             \
+  .task_pi_top_task = 0, .task_pi_blocked_on = 0x6a4,                          \
+  .task_pid = 0x500, .task_tgid = 0x504,                                       \
+  .task_atomic_flags = 0x4d0, .task_real_cred = 0x5fc, .task_cred = 0x600,    \
+  .task_comm = 0x604, .task_tasks = 0x458, .task_seccomp = 0x668
+
 static const struct kernel_offsets known_offsets[] = {
 /* Add new kernels by creating src/kernels/<uname-release>/offsets.h */
+#include "3.18.107-ga93fc93/offsets.h"
 #include "6.6.77-android15-8-g4a507830d890-ab13636293-4k/offsets.h"
 #include "6.6.77-android15-8-gca30f3b4bef6-abogki440974771-4k/offsets.h"
 #include "6.6.89-android15-8-g096cdb6ecefc-ab14358676-4k/offsets.h"

@@ -18,8 +18,13 @@
 #define __INTEL
 #endif
 
-#define FUTEX_SZ (64ULL<<30)
+#if defined(__arm__)
+#define FUTEX_SZ     (512ULL<<20)  /* 512MB: fits in 32-bit address space */
+#define FUTEX_MMAP_SZ (64ULL<<20)  /* 64MB */
+#else
+#define FUTEX_SZ     (64ULL<<30)
 #define FUTEX_MMAP_SZ (1ULL<<30)
+#endif
 #ifndef PAGE_SIZE
 #define PAGE_SIZE 4096
 #endif

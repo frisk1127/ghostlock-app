@@ -254,9 +254,22 @@ void do_pselect_fake_lock_route(void) {
 
     pr_info("pselect pre-select +%.0fms\n", fops_elapsed_ms(&route_t0));
     errno = 0;
-    int ret = select(PSELECT_ROUTE_NFDS, &in, &out, &ex, &timeout);
+    int ret = -1;
+#if defined(__arm__)
+    struct timespec ts_timeout = {
+      .tv_sec = PSELECT_TIMEOUT_SEC,
+      .tv_nsec = 0
+    };
+    /* Try direct syscall __NR_pselect6 (335) first, then fallback to select */
+    ret = syscall(SYS_pselect6, PSELECT_ROUTE_NFDS, &in, &out, &ex, &ts_timeout, NULL);
+    if (ret < 0 && errno == ENOSYS) {
+      ret = select(PSELECT_ROUTE_NFDS, &in, &out, &ex, &timeout);
+    }
+#else
+    ret = select(PSELECT_ROUTE_NFDS, &in, &out, &ex, &timeout);
+#endif
     int saved_errno = errno;
-    pr_info("pselect post-select +%.0fms ret=%d\n", fops_elapsed_ms(&route_t0), ret);
+    pr_info("pselect post-select +%.0fms ret=%d errno=%d\n", fops_elapsed_ms(&route_t0), ret, saved_errno);
     atomic_store(&punch_consume_go, 0);
 
     calls = atomic_load(&consumer_calls);
